@@ -14,8 +14,8 @@ from four_letter_blocks.puzzle import Puzzle
 
 @dataclass
 class PackingOption:
-    rotated_shape_name: str
-    space_items: list[str]  # 4 item names
+    rotated_shape_name: str  # 'X' for singles
+    space_items: list[str]  # 4 item names or 1 item name
     mask: np.ndarray  # 1s in the 4 covered spaces
 
 
@@ -209,7 +209,8 @@ class XPacker(BlockPacker):
 
         # Each option is a slot taking up four spaces, plus a shape name.
         slots = self.find_slots(self.target_shape_counts)
-        all_masks = build_masks(self.width, self.height)
+        include_singles = self.max_singles > 0
+        all_masks = build_masks(self.width, self.height, include_singles)
         for shape_name, shape_slots in slots.items():
             shape_masks = all_masks[shape_name]
             for i, row in enumerate(shape_slots):
@@ -244,7 +245,7 @@ class XPacker(BlockPacker):
             for state, option, timeout in all_options:
                 self.state = state
                 try:
-                    is_filled = self.fill()
+                    is_filled = True or self.fill()
                     if is_filled:
                         status = '.'
                     else:

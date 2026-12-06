@@ -349,9 +349,10 @@ class Block:
         return {(round(square.x), round(square.y))
                 for square in self.squares}
 
-    def transform_painter(self, painter, sign):
+    def transform_painter(self, painter, sign) -> None:
         x_change = y_change = rotation_change = 0
         if self.display_x is not None and self.display_y is not None:
+            assert self.display_rotation is not None
             rotation_change = ((self.shape_rotation + 4 -
                                 self.display_rotation) % 4) * 90
             if rotation_change == 0:
@@ -441,7 +442,8 @@ def flipped_shapes() -> dict[str, str]:
     flipped_families = {'J': 'L',
                         'L': 'J',
                         'Z': 'S',
-                        'S': 'Z'}
+                        'S': 'Z',
+                        'X': 'X'}
     for name, rotation in shape_rotations().values():
         if name == 'O':
             result[name] = name
@@ -453,6 +455,7 @@ def flipped_shapes() -> dict[str, str]:
         start_name = f'{name}{rotation}'
         flipped_name = f'{flipped_shape}{flipped_rotation}'
         result[start_name] = flipped_name
+    result['X'] = 'X'
     return result
 
 

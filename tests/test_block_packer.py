@@ -233,6 +233,9 @@ def test_fill_three_blocks():
 
     assert packer.display() == expected_display
 
+    markers = {block.marker for block in packer.create_blocks()}
+    assert markers == {'A', 'B', 'C'}
+
 
 def test_no_rotations():
     width = height = 5

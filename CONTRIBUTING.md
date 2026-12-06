@@ -96,6 +96,8 @@ GitHub generates all the web pages from markdown files, but it can be useful to
 test out that process before you commit changes. See the detailed instructions
 for setting up [Jekyll], but the main command is this:
 
+    bash -l
+    rvm use 3.2.3
     cd docs
     bundle exec jekyll serve
 

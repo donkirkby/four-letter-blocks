@@ -6,8 +6,10 @@ from concurrent.futures.thread import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import permutations
+from typing import Any
 
 import numpy as np
+from numpy import dtype, ndarray
 from scipy.ndimage import label
 
 from four_letter_blocks.block import flipped_shapes
@@ -48,6 +50,7 @@ class DoubleBlockPacker:
         self.front_packer.timeout = 1
         self.width = self.front_packer.width
         self.height = self.front_packer.height
+        self.max_singles = 0
 
         self.back_packer = XPacker(start_text=self.back_text)
         self.back_packer.timeout = 1
@@ -80,11 +83,12 @@ class DoubleBlockPacker:
             raise ValueError(
                 f'Different space counts: {front_unused} and {back_unused}.')
 
-    def validate_missing_shapes(self):
+    def validate_missing_shapes(self) -> None:
         assert self.front_packer.target_shape_counts is None
         assert self.back_packer.target_shape_counts is None
 
         front_shape_counts = self.front_packer.packed_shape_counts
+        assert self.back_packer.state is not None
         back_shape_counts = self.count_back_shapes(self.back_packer.state)
         missing_back_counts = front_shape_counts - back_shape_counts
         missing_front_counts = back_shape_counts - front_shape_counts
@@ -127,9 +131,7 @@ class DoubleBlockPacker:
                                   [1, 1, 1],
                                   [0, 1, 0]],
                                  bool)
-            unused_groups: np.ndarray
             labeled = label(unused, structure=structure)
-            assert isinstance(labeled, tuple)
             unused_groups, group_count = labeled
             bin_counts = np.bincount(unused_groups.flatten())
             uneven_groups, = np.nonzero(bin_counts % 4)
@@ -145,7 +147,9 @@ class DoubleBlockPacker:
         if group_messages:
             raise ValueError(f'Bad unused sizes of {", ".join(group_messages)}.')
 
-    def validate_block_sizes(self):
+    def validate_block_sizes(self) -> None:
+        assert self.front_packer.state is not None
+        assert self.back_packer.state is not None
         front_block_sizes = np.bincount(self.front_packer.state.reshape(
             self.front_packer.width * self.front_packer.height))
         back_block_sizes = np.bincount(self.back_packer.state.reshape(
@@ -248,7 +252,7 @@ class DoubleBlockPacker:
         all_packing_targets: list[PackingTarget|None] = [None] * len(start_packers)
         combined_start_texts = []
         front_shape_block_nums = defaultdict(list)  # {shape: [block_letter]}
-        max_width = max(packer.width for packer in start_packers)
+        max_width: int = max(packer.width for packer in start_packers)
         for side_num, side_packers in enumerate(split_packers):
             is_front = side_num == 0
             next_block_num = BlockPacker.GAP + 1
@@ -294,45 +298,15 @@ class DoubleBlockPacker:
         """
         self.back_packer.is_logging = self.is_logging
         self.front_packer.is_logging = self.is_logging
-
-        solver = ProblemSolver(SolverAlgorithm.EXACT)
-
-        for prefix, packer in (('b_', self.back_packer),
-                               ('f_', self.front_packer)):
-            for item_name in packer.find_open_space_items():
-                solver.primary(prefix + item_name)
-
-        back_options: dict[str, list[PackingOption]] = defaultdict(list)
-        for option in self.back_packer.find_filtered_options(self.pool_size):
-            back_options[option.rotated_shape_name].append(option)
-
-        flipped_shape_names = flipped_shapes()
         front_masks: dict[ProblemOption, np.ndarray] = {}
         back_masks: dict[ProblemOption, np.ndarray] = {}
 
-        front_options = self.front_packer.find_filtered_options(self.pool_size)
-        if not front_options and not back_options:
-            if self.back_packer.unused_count == 0:
-                # Unused counts on front and back must match.
-                # Already filled.
-                return True
-        for front_option in front_options:
-            back_shape_name = flipped_shape_names[front_option.rotated_shape_name]
-            back_shape_options = back_options[back_shape_name]
-            for back_option in back_shape_options:
-                for prefix, items in (('b_', back_option.space_items),
-                                      ('f_', front_option.space_items)):
-                    for space_name in items:
-                        item_name = prefix + space_name
-                        solver.add(item_name)
-                option_names = solver.add(0)
-                assert option_names is not None
+        solver = self.prepare_solver(front_masks, back_masks)
+        if solver is None:
+            return True
 
-                # Save option mask to assemble state from solution.
-                front_masks[option_names] = front_option.mask
-                back_masks[option_names] = back_option.mask
-
-        # solver.write_to_dlx('dump/problem.dlx')
+        # problem_path = Path(__file__).parent.parent / 'dump' / 'problem.dlx'
+        # problem_path.write_text(solver.format_problem())
         selected_options = self.solve(solver)
         if selected_options is None:
             return False
@@ -349,6 +323,60 @@ class DoubleBlockPacker:
             packer.state = new_state
 
         return True
+
+    def prepare_solver(self,
+                       front_masks: dict[tuple[str, ...],
+                            ndarray[tuple[Any, ...], dtype[Any]]] | None = None,
+                       back_masks: dict[tuple[str, ...],
+                            ndarray[tuple[Any, ...], dtype[Any]]] | None = None
+                       ) -> ProblemSolver | None:
+        self.front_packer.max_singles = self.max_singles
+        self.back_packer.max_singles = self.max_singles
+        if self.max_singles:
+            self.front_packer.force_fours = self.back_packer.force_fours = False
+            solver = ProblemSolver(SolverAlgorithm.MULTIPLES)
+            solver.primary('single', 0, self.max_singles)
+        else:
+            solver = ProblemSolver(SolverAlgorithm.EXACT)
+
+        for prefix, packer in (('b_', self.back_packer),
+                               ('f_', self.front_packer)):
+            for item_name in packer.find_open_space_items():
+                solver.primary(prefix + item_name)
+
+        back_options: dict[str, list[PackingOption]] = defaultdict(list)
+        for option in self.back_packer.find_filtered_options(self.pool_size):
+            back_options[option.rotated_shape_name].append(option)
+
+        flipped_shape_names = flipped_shapes()
+
+        front_options = self.front_packer.find_filtered_options(self.pool_size)
+        if not front_options and not back_options:
+            if self.back_packer.unused_count == 0:
+                # Unused counts on front and back must match.
+                # Already filled.
+                return None
+
+        for front_option in front_options:
+            back_shape_name = flipped_shape_names[front_option.rotated_shape_name]
+            back_shape_options = back_options[back_shape_name]
+            for back_option in back_shape_options:
+                for prefix, items in (('b_', back_option.space_items),
+                                      ('f_', front_option.space_items)):
+                    for space_name in items:
+                        item_name = prefix + space_name
+                        solver.add(item_name)
+                if len(front_option.space_items) == 1:
+                    solver.add('single')
+                option_names = solver.add(0)
+                assert option_names is not None
+
+                # Save option mask to assemble state from solution.
+                if front_masks is not None:
+                    front_masks[option_names] = front_option.mask
+                if back_masks is not None:
+                    back_masks[option_names] = back_option.mask
+        return solver
 
     def count_back_shapes(self, back_state: np.ndarray) -> Counter[str]:
         block_text = self.back_packer.display(back_state)
@@ -418,7 +446,6 @@ class DoubleBlockPacker:
         for thread_num in range(timeout_count):
             timeout_seconds = 60 * math.pow(base, thread_num)
             solver2 = solver.copy()
-            solver2.shuffle()
             solvers.append(solver2)
             futures.append(executor.submit(run_worker_loop,
                                            solver2,
@@ -429,7 +456,6 @@ class DoubleBlockPacker:
         else:
             completion_timeout_seconds = None
             infinite_timeout = -1
-            solver.shuffle()
             solvers.append(solver)
             futures.append(executor.submit(run_worker_loop,
                                            solver,
@@ -451,19 +477,22 @@ class DoubleBlockPacker:
 def run_worker_loop(solver: ProblemSolver,
                     timeout_seconds: float,
                     is_logging: bool) -> OptionList | None:
+    start_time = datetime.now()
     while True:
         if is_logging:
             print(f'{datetime.now()}: Solving with '
                   f'timeout {timeout_seconds:0.0f}s.')
         try:
+            solver.shuffle()
             selected_options = solver.solve(timeout_seconds)
             if is_logging:
                 if selected_options is not None:
                     result = 'Solved'
                 else:
                     result = 'Search exhausted'
+                duration = datetime.now() - start_time
                 print(f'{datetime.now()}: {result} with '
-                      f'timeout {timeout_seconds:0.0f}s.')
+                      f'timeout {timeout_seconds:0.0f}s after {duration}.')
             return selected_options
         except TimeoutError:
             pass

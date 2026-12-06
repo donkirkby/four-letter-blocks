@@ -86,14 +86,16 @@ class BlockPacker:
         self.extra_gaps = -1
         self.fewest_unused: int | None = None
         self.slot_coverage = self.state
+        self.max_singles = 0
 
-    def load_start_text(self, start_text):
+    def load_start_text(self, start_text) -> None:
         start_text = start_text.replace('?', '.')
         lines = start_text.splitlines()
         if not (self.width or self.height):
             self.height = len(lines)
             self.width = self.height and len(lines[0])
         self.state = np.zeros((self.height, self.width), np.uint8)
+        assert self.state is not None
         for row, line in enumerate(lines[:self.height]):
             for col, char in enumerate(line[:self.width]):
                 self.state[row, col] = self.CHAR_BLOCKS[char]
@@ -109,6 +111,7 @@ class BlockPacker:
         :return: {shape: [(x, y, rotation)]} (Excludes blocks that don't have
         four letters.)
         """
+        assert self.state is not None
         result = defaultdict(list)
         if self.state.size == 0:
             return result
@@ -207,8 +210,9 @@ class BlockPacker:
                 needed_gaps = sum(shape_counts.values()) * 4
                 self.extra_gaps = max(0, gap_count - needed_gaps)
         slot_coverage = non_gaps.astype(np.uint8) * 255
-        all_masks = build_masks(self.width, self.height)
-        shape_heights = get_shape_heights()
+        include_singles = self.max_singles > 0
+        all_masks = build_masks(self.width, self.height, include_singles)
+        shape_heights = get_shape_heights(include_singles)
         slots = {}
         padded = np.pad(non_gaps, (0, 3), constant_values=1)
         for shape, masks in all_masks.items():
@@ -234,7 +238,6 @@ class BlockPacker:
                                          [0, 1, 0]]
                 labelled = label(gaps, structure=structure)
                 assert not isinstance(labelled, int)
-                gap_groups: np.ndarray
                 gap_groups, group_count = labelled
                 bin_counts = np.bincount(gap_groups.flatten())
                 uneven_groups, = np.nonzero(bin_counts % 4)
@@ -250,6 +253,17 @@ class BlockPacker:
             slot_coverage += shape_coverage
             slots[shape] = usable_slots
         self.slot_coverage = slot_coverage
+        if self.max_singles > 0:
+            single_option_count = self.max_singles * 2
+            indexes = np.argpartition(slot_coverage, single_option_count, None)
+            rows, cols = slot_coverage.shape
+            best_single_slots = np.zeros_like(slots['X'])
+            for i in indexes[:single_option_count]:
+                row = i // cols
+                col = i % cols
+                best_single_slots[row, col] = True
+            slots['X'] = best_single_slots
+
         # noinspection PyTypeChecker
         uncovered: np.ndarray = self.slot_coverage == 0
         uncovered_count = uncovered.sum()
@@ -332,7 +346,7 @@ class BlockPacker:
             square.x = col
             square.y = row
             squares.append(square)
-        block = Block(*squares)
+        block = Block(*squares, marker=self.BLOCK_CHARS[block_num])
         return block
 
     def fill(self) -> bool:
@@ -373,8 +387,6 @@ class BlockPacker:
         else:
             assert self.target_shape_counts is not None
             shape_counts = self.target_shape_counts
-        if shape_counts is None:
-            shape_counts = self.calculate_max_shape_counts()
         if not shape_counts.total():
             # Nothing to add!
             return True
@@ -586,7 +598,7 @@ class BlockPacker:
 
 
 @cache
-def shape_coordinates() -> typing.Dict[str, typing.List[np.ndarray]]:
+def shape_coordinates(include_singles = False) -> typing.Dict[str, typing.List[np.ndarray]]:
     coordinate_lists = defaultdict(list)
     for coordinates, (name, rotation) in shape_rotations().items():
         max_x = max(x for x, y in coordinates)
@@ -595,11 +607,17 @@ def shape_coordinates() -> typing.Dict[str, typing.List[np.ndarray]]:
         for x, y in coordinates:
             grid[y, x] = 1
         coordinate_lists[name].append(grid)
+
+    if include_singles:
+        coordinate_lists['X'].append(np.ones((1, 1), np.uint8))
+
     return dict(coordinate_lists)
 
 
 @cache
-def build_masks(width: int, height: int) -> dict[str, np.ndarray]:
+def build_masks(width: int,
+                height: int,
+                include_singles = False) -> dict[str, np.ndarray]:
     """ Build the masks for each shape in each position.
 
     :return: {shape_name: mask_array}, where mask_array is a four-dimensional
@@ -608,7 +626,7 @@ def build_masks(width: int, height: int) -> dict[str, np.ndarray]:
         (row, col) filled? (start_row, start_col) is the top-left corner of
         the shape, not the first occupied space in the top row.
     """
-    all_coordinates = shape_coordinates()
+    all_coordinates = shape_coordinates(include_singles)
     all_masks = {}
     for shape, coordinate_list in all_coordinates.items():
         for rotation, start_mask in enumerate(coordinate_list):
@@ -631,9 +649,9 @@ def build_masks(width: int, height: int) -> dict[str, np.ndarray]:
 
 
 @cache
-def get_shape_heights() -> dict[str, int]:
+def get_shape_heights(include_singles = False) -> dict[str, int]:
     shape_heights = {}
-    all_coordinates = shape_coordinates()
+    all_coordinates = shape_coordinates(include_singles)
     for shape_name, coordinate_list in all_coordinates.items():
         for rotation, shape in enumerate(coordinate_list):
             if len(coordinate_list) == 1:

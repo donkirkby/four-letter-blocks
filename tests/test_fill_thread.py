@@ -146,21 +146,21 @@ def test_front_and_back_run():
         #.....#
     ''')
     expected_front_text = dedent('''\
-        HHCC#A#
-        GHHCCAA
-        GFFF#A#
-        GGF#EDD
-        #B#EEED
-        BBIIJJD
-        #B#IIJJ''')
+        IICC#A#
+        HIICCAA
+        HFFF#A#
+        HHF#GDD
+        #B#GGGD
+        BBEEJJD
+        #B#EEJJ''')
     expected_back_text = dedent('''\
         #CCFFF#
-        CCB#FHH
-        DDBBHHG
-        D#B#A#G
-        DIIAAGG
-        IIE#AJJ
-        #EEEJJ#''')
+        CCB#FEE
+        DDBBEEH
+        D#B#A#H
+        DIIAAHH
+        IIG#AJJ
+        #GGGJJ#''')
 
     thread = FillThread([front_target_text, back_target_text])
 

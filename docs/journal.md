@@ -204,3 +204,20 @@ at several crossword libraries:
 [pycrossword-generator]: https://github.com/fabelx/pycrossword
 [puzpy]: https://github.com/alexdej/puzpy
 [xword-dl]: https://pypi.org/project/xword-dl/
+
+### Nov 2026
+I didn't make much progress with letter pairs. It was pretty slow to solve them.
+Maybe printing individual letters would work, and then a solver would assemble
+the sets of four as a first step?
+
+Instead, I generated many grid layouts (the black squares, instead of the
+letters), to see if some of them would be faster to solve. No luck there.
+
+Now I'm considering using mostly four-letter blocks but allowing a few single
+letters. That might have two benefits: it would let the grids have any number of
+squares and not force the centre to be black, plus it might be faster to pack
+with some wiggle room from the singles.
+
+Strangely, allowing single letters made it slower to find a solution. Maybe the
+number of options increased faster than the number of solutions? Weird! I guess
+I'll try allowing some single-sided pieces next.

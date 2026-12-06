@@ -53,7 +53,10 @@ class BlackSet(Individual):
         size = self.value['size']
         old_locations = self.value['black_locations']
         new_locations = set(old_locations)
-        centre = size // 2
+        if size % 2 == 1:
+            centre = size // 2
+        else:
+            centre = -1
         movable_locations = [(x, y)
                              for x, y in old_locations
                              if x != centre or y != centre]
@@ -77,7 +80,9 @@ class BlackSet(Individual):
     def _random_init(self, init_params: dict):
         size = init_params['size']
         black_count = init_params['black_count']
-        black_locations = {(size // 2, size // 2)}  # Start with centre black
+        black_locations = set[tuple[int, int]]()  # Start with centre black
+        if size % 2 == 1:
+            black_locations.add((size // 2, size // 2))
         while len(black_locations) < black_count:
             x1 = randrange(size)
             y1 = randrange(size)
@@ -242,7 +247,7 @@ def generator_loop(sizes: list[int],
                 break
             layout = generator.top_grid
             layout_letter_count = layout.count('.')
-            assert layout_letter_count == letter_count
+            assert layout_letter_count == letter_count, f'{layout_letter_count} != {letter_count}'
 
             puzzle = Puzzle.parse_sections('',
                                            layout,

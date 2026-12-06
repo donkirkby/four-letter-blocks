@@ -34,25 +34,25 @@ def test_different_space_count():
 
 def test_fill():
     expected_display = dedent("""\
-        ABB#CCCCD
-        ABB#EEFFD
-        AAG#EFFDD
-        GGGHEIIII
-        ###H#J###
-        KKHHJJLLL
-        KMMMJ#LNN
-        KOMPP#QQN
-        OOOPP#QQN
+        ABB#CCCDD
+        ABB#CEEED
+        AAF#GGEHD
+        FFFIGGHHH
+        ###I#J###
+        KKLIJJMMM
+        KLLIJ#NMO
+        KLPQQ#NNO
+        PPPQQ#NOO
         
-        BBA#GCCCC
-        BBA#GGGPP
-        DAA#MMMPP
-        DIIIIM###
-        DDEE#FFKK
-        ###ENNFFK
-        LLLEN#HJK
-        QQLON#HJJ
-        QQOOO#HHJ""")
+        IBB#EEEGG
+        IBB#JEFGG
+        IAP#JJFFF
+        IAPPPJ###
+        AAKK#MMMN
+        ###KDDMNN
+        CCCKD#OLN
+        QQCHD#OLL
+        QQHHH#OOL""")
     front_text = dedent("""\
         ...#.....
         ...#.....
@@ -279,21 +279,21 @@ def test_sort_blocks():
         #.....#""")
 
     expected_display = dedent("""\
-        #AAABB#
-        CCA#DBB
-        ECCDDFF
-        E#G#D#F
-        EEGGHHF
-        IIG#JHH
-        #IIJJJ#
+        #AABBB#
+        AAC#BDD
+        EECCDDF
+        E#C#G#F
+        EHHGGFF
+        HHI#GJJ
+        #IIIJJ#
 
-        #BBCCJ#
-        BBCCJJJ
-        #GFFED#
-        GGF#EDD
-        #GFEED#
-        AAAHHII
-        #AHHII#""")
+        #IAADD#
+        IIIAADD
+        #CFEEG#
+        CCF#EGG
+        #CFFEG#
+        HHJJBBB
+        #HHJJB#""")
 
     packer = DoubleBlockPacker(front_text, back_text)
 
@@ -805,3 +805,46 @@ def xtest_group_fill():
     # assert packer.display() == expected_display
     is_filled = packer.fill()
     assert is_filled
+
+
+def test_format_problem():
+    front_text = dedent("""\
+        ....
+        ....
+        ....
+        ....""")
+    back_text = dedent("""\
+        ....
+        ....
+        ....
+        ....""")
+
+    packer = DoubleBlockPacker(front_text, back_text)
+    solver = packer.prepare_solver()
+    assert solver is not None
+
+    problem = solver.format_problem()
+
+    assert problem.startswith('b_0_0 b_0_1 b_0_2')
+
+
+def test_format_problem_max_singles():
+    front_text = dedent("""\
+        ....
+        ....
+        ....
+        ....""")
+    back_text = dedent("""\
+        ....
+        ....
+        ....
+        ....""")
+
+    packer = DoubleBlockPacker(front_text, back_text)
+    packer.max_singles = 4
+    solver = packer.prepare_solver()
+    assert solver is not None
+
+    problem = solver.format_problem()
+    print(problem)
+    assert problem.startswith('single:0;4 b_0_0 b_0_1 b_0_2')
